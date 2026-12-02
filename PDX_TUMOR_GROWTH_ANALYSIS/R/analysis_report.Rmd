@@ -1,0 +1,2093 @@
+---
+title: "Statistical Analysis Report"
+subtitle: |  
+  Project: PRMT5  
+  Study: Multi-PDX efficacy study of AZD3470  
+  Unique study identifier: N/A  
+  In vivo project scientists: Jelena Urosevic, Lukasz Magiera  
+  Statistician: Maximilian Wechsung
+author: ""
+date: "`r Sys.Date()`"
+bibliography: references.bib
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    number_sections: true
+    code_folding: hide
+    fig_width: 20
+    fig_height: 10
+    df_print: paged
+---
+
+
+<style type="text/css">
+.main-container {
+  max-width: 1800px;
+  margin-left: auto;
+  margin-right: auto;
+}
+</style>
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  warning = FALSE,
+  message = FALSE,
+  fig.align = "center",
+  cache = FALSE
+)
+```
+
+
+```{r, echo = FALSE, message = FALSE, warning = FALSE, collapse = TRUE, results = 'hide'}
+set.seed(1234)
+
+
+
+library(readxl)
+library(ggprism)
+library(janitor)
+library(tidyverse)
+library(RColorBrewer)
+library(survival)
+library(lme4)
+library(emmeans)
+library(DHARMa)
+library(mgcv)
+library(brms)
+library(cmdstanr)
+
+cmdstanr::cmdstan_version()
+cmdstanr::cmdstan_path()
+```
+
+```{r}
+my_round <- function(x) {
+  x_sc <- format(x, scientific = TRUE)
+  x_char <- as.character(x_sc)
+  n = stringr::str_extract(x_char, "e[+,-](\\d*)", group = 1) %>% as.numeric()
+  out <- round(x, n)
+  return(out)
+}
+change_per_day <- function(rate) {
+  out <- (exp(rate) - 1) * 100
+  return(out)
+}
+```
+
+
+```{r, echo = FALSE, message = FALSE, warning = FALSE, collapse = TRUE, results = 'hide', fig.dim = c(20, 10)}
+point_size <- 2
+treatment_colors = c(
+  "AZD3470" = "#922b21", 
+  "vehicle" = "black"
+)
+cancer_colors <- c(
+  "Lung" = "red", 
+  "Gastric" = "blue", 
+  "Pancreatic" = "lightblue", 
+  "Esophageal" = "forestgreen", 
+  "Bladder" = "goldenrod2", 
+  "Head" = "pink"
+)
+
+cbbPalette <- c(
+  "#000000", 
+  "#E69F00", 
+  "#56B4E9", 
+  "#009E73", 
+  "#F0E442", 
+  "#0072B2", 
+  "#D55E00", 
+  "#CC79A7"
+)
+```
+
+
+```{r, echo = FALSE, message = FALSE, warning = FALSE, collapse = TRUE, results = 'hide'}
+source(here::here("code", "read_data_classes.R"))
+source(here::here("code", "data_processing_classes.R"))
+
+data_all <- DataProcessor$new(data_dir = here::here("data"))$data
+```
+
+# Summary
+
+We conducted a comprehensive non-parametric curve-based analysis as well as a linear growth rate analysis to assess the treatment effects over time.
+We investigated the treatment effect of AZD3470 compared to vehicle across multiple cancer types and CAAP1 status.
+For Lung cancer, we additionally investigated the influence of histology on the treatment effect.
+
+**Curve-based analysis:** 
+
+- The results reveal a significantly different growth dynamic between the vehicle and AZD3470 treatment groups over an extended period of time during the study.
+- This effect is consistent across all cancer types when considering CAAP1 NULL cancers.
+- For CAAP1 WT cancers, the treatment effect is less pronounced, which indicates a moderating influence of CAAP on the treatment effect.
+
+**Linear growth rate analysis:**
+
+- The linear growth rate analysis corroborates the findings from the curve-based analysis.
+- Hypothesis tests reveal significant treatment effects for all cancer types in the study population. 
+- For Lung and Pancreatic cancers, the treatment effect is significantly moderated by CAAP1 status, with a stronger effect observed in CAAP1 NULL cancers.
+- In Lung cancers, this CAAP1 moderation of the treatment effect is exclusively driven by the histology subtype "squamous".
+- However, on average, Histology does not significantly moderate the moderating effect of CAAP1 on the treatment effect in Lung cancers. 
+
+# Methods
+
+To determine a global treatment effect of AZD3470, we conducted a linearized growth rate analysis of the longitudinal tumour 
+volume data collected from 93 PDX models. For this analysis, we included all volume measurements taken within the corresponding studies’ 
+dosing periods, which lasted between 23 days and 63 days, depending on the study. The lower limit of detection for the volume 
+measurements was defined as 15 mm$^3$. All observations below the lower limit of detection were replaced with that limit. 
+
+We log-transformed the volume time courses and fitted a simple linear regression model with time as the single predictor to each animal’s 
+volume time course, assuming a first-order autocorrelation structure. An animal’s growth rate was defined as the resulting estimated slope. 
+The individual growth rates were extracted for further analyses. We fitted a Bayesian linear mixed model to the individual growth rates, 
+with treatment, cancer type, and CAAP1 status as fixed factors (including interactions) and random effects for each PDX model. This model assumed normally distributed growth rates.
+Goodness of fit was assessed using the posterior predictive checks and MCMC convergence checks.  Main and interaction effects 
+and their corresponding credible intervals were computed based on the model’s posterior distribution, using the R package emmeans.
+
+For frequentist hypothesis testing, a frequentist model with analogous assumptions was fitted using restricted maximum likelihood (REML).
+All p values are based on that model. Degrees of freedoms were adjusted using the Kenward-Roger method. For multipicity adjustment, we used the max-t test method. 
+
+To complement the linearized growth rate analysis, a semi-parametric growth rate analysis was conducted. 
+This was achieved by fitting a Bayesian generalized additive mixed model to the ensemble 
+of volume time courses, using smoothing splines. Here we assumed gamma distributed data and a logarithmic link function. 
+The model contained smooth terms for all fixed effects.
+
+We used the R packages brms and lme4 [@b1; @b2; @b3; @lme4] for bayesian and frequentist model fitting, respectively. We used flat priors for fixed effects and weakly informative half student-t priors for variance parameters.
+Group-level (random) effects were modelled using weakly informative normal priors. A detailed
+listing of all priors can be obtained for each model by calling the "prior" attribute of each fitted model object.  
+
+# Raw data plots {.tabset}
+
+## Individual time courses
+
+```{r, echo = FALSE, message = FALSE, warning = FALSE, collapse = TRUE, results = 'hide', fig.dim = c(20, 7.5)}
+ggplot(
+  data = data_all %>% 
+    rowwise() %>% 
+    filter(
+      day < duration_of_dosing
+    ) 
+  )  +
+  theme_prism(border = TRUE, base_size = 20) +
+  geom_line(
+    aes(
+      x = day, 
+      y = (value),
+      group = animal,
+      color = treatment
+    ),
+    linewidth = 1,
+    alpha = 0.2
+  ) + 
+  facet_grid(
+    caap1 ~ cancer_type, scales = "free_x"
+  ) +
+  labs(
+    color = "Treatment",
+    linetype = "Caap1 Status",
+    title = "Time until individual end of treatment",
+  ) +
+  scale_x_continuous(breaks = seq(10, 50, by = 20), guide = "prism_minor") +
+  scale_color_manual(values = treatment_colors)
+```
+
+## Histologies in Lung
+
+```{r, eval=TRUE, echo = FALSE, message = FALSE, warning = FALSE, collapse = TRUE, results = 'hide', fig.dim = c(15, 7.5)}
+ggplot(
+  data = data_all %>% 
+    rowwise() %>% 
+    filter(
+      day < duration_of_dosing,
+      cancer_type == "Lung"
+    ) 
+  )  +
+  theme_prism(border = TRUE, base_size = 20) + 
+  geom_line(
+    aes(
+      x = day, 
+      y = value,
+      group = animal,
+      color = treatment
+    ),
+    linewidth = 1,
+    alpha = 0.2
+  ) + 
+  facet_wrap(
+    facets = ~ caap1,
+    ncol = 2
+  ) +
+  facet_grid(
+    caap1 ~ histology, scales = "free_x"
+  ) +
+  labs(
+    color = "Treatment",
+    linetype = "Caap1 Status",
+    title = "Lung tumor volume time courses by caap1 status"
+  ) +
+  theme(text = element_text(size = 25)) + 
+  scale_x_continuous(breaks = seq(10, 50, by = 20), guide = "prism_minor") +  
+  scale_color_manual(values = treatment_colors)
+```
+
+
+## Drop-out rates
+
+- Animals in the vehicle group hit the welfare limits faster.
+- The slice-in-time analysis approach would result in a significant selection bias towards smaller tumor volumes in the vehicle group. 
+
+```{r, results='asis', fig.dim=c(15,7.5)}
+duration <- data_all %>% 
+  group_by(animal) %>%
+  mutate(
+    last_day = max(day),
+    status = 0
+  ) %>% 
+  slice(1) %>%
+  na.omit() %>%
+  data.frame()
+
+fit <- survfit(
+  Surv(
+    time = last_day
+  ) ~ treatment,
+  data = duration
+) 
+
+plot <- survminer::ggsurvplot(
+  ggtheme = theme_prism(base_size = 25),
+  fontsize = 25,
+  fit = fit,
+  data = duration,
+  surv.median.line = "v",
+  conf.int = TRUE,
+  xlim = c(0,39),
+  break.x.by = 10,
+  font.title = c(22, "bold", "black"),
+  font.x = c(20, "plain", "black"),
+  font.y = c(20, "plain", "black"),
+  font.legend = c(20, "plain", "black"),
+  legend.labs = c("vehicle", "AZD3470"),
+  legend.title = "treatment",
+  title = " ",
+  ylab = "% still in study",
+  xlab = "day",
+  palette = treatment_colors
+) 
+
+print(plot)
+
+```
+
+# Curve analysis {.tabset}
+
+**Method**
+
+- Bayesian generalized additive model.
+- Gamma response distribution with log link.
+- Censoring to account for measurements below the limit of detection.
+- Vehicle growth at later time points potentially underestimated due to drop-outs.
+
+**Findings**
+
+- All treatment groups with CAAP1 NULL enter a phase of tumor regression around day 10. 
+
+
+```{r, eval = FALSE, echo = TRUE, message = FALSE, warning = FALSE, collapse = TRUE, results = 'asis'}
+# set eval=TRUE to generate all relevant rds files to be saved locally.
+# set eval=FALSE once all rds files have been saved locally.
+
+gr_spline <- readRDS(file = here::here("R_objects", "spline_brms_all.rds"))
+
+p_caap1 <- gr_spline$data %>% 
+  group_by(cancer_type, caap1) %>%
+  summarise(n = n()) %>%
+  pivot_wider(
+    names_from = caap1,
+    names_prefix = "n_",
+    values_from = n
+  ) %>%
+  mutate(
+    n_NULL = ifelse(
+      is.na(n_NULL),
+      0,
+      n_NULL
+    ),
+    p_wt = n_WT / (n_WT + n_NULL),
+    p_null = n_NULL / (n_WT + n_NULL)
+  )
+
+my_grid_wt <- expand.grid(
+  day = seq(from = 1, to = 35, by = 0.1),
+  treatment = c("Vehicle", "AZD3470"),
+  caap1 = "WT",
+  cancer_type = levels(gr_spline$data$cancer_type),
+  value = 1,
+  pdx = -1,
+  animal = -1
+) 
+my_grid_null <- expand.grid(
+  day = seq(from = 1, to = 35, by = 0.1),
+  treatment = c("Vehicle", "AZD3470"),
+  caap1 = "NULL",
+  cancer_type = levels(gr_spline$data$cancer_type),
+  value = 1,
+  pdx = -1,
+  animal = -1
+) 
+
+my_grid_wt <- as_tibble(my_grid_wt)
+my_grid_null <- as_tibble(my_grid_null)
+my_draws_wt <- posterior_linpred(
+  gr_spline,
+  newdata = my_grid_wt,
+  allow_new_levels = TRUE,
+  re_formula = NA,
+  ndraws = 1500
+)
+my_draws_null <- posterior_linpred(
+  gr_spline,
+  newdata = my_grid_null,
+  allow_new_levels = TRUE,
+  re_formula = NA,
+  ndraws = 1500
+) 
+my_draws_null <- my_grid_null %>%
+  left_join(
+    x = .,
+    y = p_caap1 %>%
+      select(
+        cancer_type,
+        p_wt,
+        p_null
+      ),
+    by = "cancer_type"
+  ) %>%
+  select(
+    p_wt,
+    p_null
+  ) %>%
+  cbind(
+    t(as_tibble(my_draws_null))
+  )
+
+my_draws_wt <- my_grid_wt %>%
+  left_join(
+    x = .,
+    y = p_caap1 %>%
+      select(
+        cancer_type,
+        p_wt,
+        p_null
+      ),
+    by = "cancer_type"
+  ) %>%
+  select(
+    p_wt,
+    p_null
+  ) %>%
+  cbind(
+    t(as_tibble(my_draws_wt))
+  )
+gr_spline <- NULL
+gc()
+
+my_draws <- my_draws_wt * my_draws_wt$p_wt + my_draws_null * my_draws_null$p_null
+
+my_draws_null <- NULL
+my_draws_wt <- NULL
+gc()
+
+plot_dat = apply(
+  X = my_draws[, -c(1,2)],
+  MARGIN = 1,
+  FUN = function(x) {
+    out <- quantile(
+      x,
+      p = c(0.025, 0.5, 0.975)
+    )
+    out <- c(out, mean = mean(x))
+    return(out)
+  }
+)
+
+plot_dat <- t(plot_dat) %>%
+  as_tibble() %>%
+  cbind(
+    my_grid_wt %>%
+      select(
+        day,
+        treatment,
+        caap1,
+        cancer_type
+      ),
+    .
+  ) %>%
+  rename(
+    lower = `2.5%`,
+    median = `50%`,
+    upper = `97.5%`
+  )
+
+differentiate = function(n_groups, group_length, step_size, data_vec) {
+  l <- group_length
+  T <- diag(-1, nrow = l, ncol = l)
+  M <-  T + pracma::Diag(
+    rep(
+      1,
+      length(pracma::Diag(T,1))
+    ),
+    k = 1
+  )
+  #M <- M[-l,]
+  matrix_list <- list(M)
+  k <- length(matrix_list)
+  while (k < n_groups) {
+    matrix_list[[k + 1]] <- M
+    k <- length(matrix_list)
+  }
+  M_block_diag <- Matrix::bdiag(matrix_list) 
+  D_gr <- M_block_diag %*% data_vec #plot_dat_dt$gr 
+  D_gr <- D_gr / step_size
+  return(D_gr)
+}
+
+derivatives_list <- apply(
+  X = my_draws[, -c(1,2)],
+  MARGIN = 2,
+  FUN = function(col) {
+    out <- differentiate(
+      n_groups = 12,
+      group_length = 341,
+      step_size = 0.1,
+      data_vec = col 
+    )
+    out <- change_per_day(out)
+    return(out)
+  }
+) 
+derivatives_df <- do.call(cbind, derivatives_list)
+derivatives_df <- as.matrix(derivatives_df)
+deriv_pp_quantiles <- apply(
+  X = derivatives_df,
+  MARGIN = 1,
+  FUN = function(x) {
+    out <- quantile(x, p = c(0.025, 0.5, 0.975))
+    return(out)
+  }   
+)
+deriv_pp_quantiles <- cbind(
+  my_grid_wt,
+  t(deriv_pp_quantiles)
+)
+
+names(deriv_pp_quantiles)[stringr::str_detect(names(deriv_pp_quantiles), "%")] <- c("deriv_lower", "deriv_median", "deriv_upper")
+deriv_pp_quantiles <- as_tibble(deriv_pp_quantiles) %>% filter(day < 35)
+
+
+saveRDS(deriv_pp_quantiles, file = here::here("R_objects", "derivatives_pp_avg.rds"))
+saveRDS(plot_dat, file = here::here("R_objects", "plot_dat_avg.rds"))
+
+gr_spline <- readRDS(file = here::here("R_objects", "spline_brms_all.rds"))
+my_grid <- expand.grid(
+  day = seq(from = 1, to = 35, by = 0.1),
+  treatment = c("Vehicle", "AZD3470"),
+  caap1 = c("NULL", "WT"),
+  cancer_type = levels(gr_spline$data$cancer_type),
+  value = 1,
+  pdx = -1,
+  animal = -1
+) 
+
+my_draws <- posterior_linpred(
+  gr_spline,
+  newdata = my_grid,
+  allow_new_levels = TRUE,
+  re_formula = NA,
+  ndraws = 1500
+)
+gr_spline <- NULL
+gc()
+
+plot_dat = apply(
+  X = my_draws,
+  MARGIN = 2,
+  FUN = function(x) {
+    out <- quantile(
+      x,
+      p = c(0.025, 0.5, 0.975)
+    )
+    out <- c(out, mean = mean(x))
+    return(out)
+  }
+)
+plot_dat <- t(plot_dat) %>%
+  as_tibble() %>%
+  cbind(
+    my_grid %>%
+      select(
+        day,
+        treatment,
+        caap1,
+        cancer_type
+      ),
+    .
+  ) %>%
+  rename(
+    lower = `2.5%`,
+    median = `50%`,
+    upper = `97.5%`
+  )
+
+
+
+
+derivatives_list <- apply(
+  X = my_draws,
+  MARGIN = 1,
+  FUN = function(col) {
+    out <- differentiate(
+      n_groups = 24,
+      group_length = 341,
+      step_size = 0.1,
+      data_vec = col 
+    )
+    out <- change_per_day(out)
+    return(out)
+  }
+) 
+derivatives_df <- do.call(cbind, derivatives_list)
+derivatives_df <- as.matrix(derivatives_df)
+deriv_pp_quantiles <- apply(
+  X = derivatives_df,
+  MARGIN = 1,
+  FUN = function(x) {
+    out <- quantile(x, p = c(0.025, 0.5, 0.975))
+    return(out)
+  }   
+)
+deriv_pp_quantiles <- cbind(
+  my_grid,
+  t(deriv_pp_quantiles)
+)
+
+names(deriv_pp_quantiles)[stringr::str_detect(names(deriv_pp_quantiles), "%")] <- c("deriv_lower", "deriv_median", "deriv_upper")
+deriv_pp_quantiles <- as_tibble(deriv_pp_quantiles) %>% filter(day < 35)
+
+
+saveRDS(deriv_pp_quantiles, file = here::here("R_objects", "derivatives_pp.rds"))
+saveRDS(plot_dat, file = here::here("R_objects", "plot_dat.rds"))
+```
+
+
+```{r, eval = FALSE, echo = TRUE, message = FALSE, warning = FALSE, collapse = TRUE, results = 'asis'}
+
+gr_spline <- readRDS(file = here::here("R_objects", "spline_brms_lung_only.rds"))
+my_grid_null <- expand.grid(
+  day = seq(from = 1, to = 35, by = 0.1),
+  treatment = c("Vehicle", "AZD3470"),
+  caap1 = "NULL",
+  histology = levels(gr_spline$data$histology),
+  value = 1,
+  pdx = -1,
+  animal = -1
+) 
+
+my_grid_null <- as_tibble(my_grid_null)
+my_draws <- posterior_linpred(
+  gr_spline,
+  newdata = my_grid_null,
+  allow_new_levels = TRUE,
+  re_formula = NA,
+  ndraws = 1500
+) 
+
+gr_spline <- NULL
+gc()
+
+plot_dat = apply(
+  X = my_draws,
+  MARGIN = 2,
+  FUN = function(x) {
+    out <- quantile(
+      x,
+      p = c(0.025, 0.5, 0.975)
+    )
+    out <- c(out, mean = mean(x))
+    return(out)
+  }
+)
+
+plot_dat <- t(plot_dat) %>%
+  as_tibble() %>%
+  cbind(
+    my_grid_null %>%
+      select(
+        day,
+        treatment,
+        caap1,
+        histology
+      ),
+    .
+  ) %>%
+  rename(
+    lower = `2.5%`,
+    median = `50%`,
+    upper = `97.5%`
+  )
+saveRDS(plot_dat, file = here::here("R_objects", "plot_dat_lung_hist_avg.rds"))
+```
+
+## Estimated tumor volume curves 
+
+```{r, fig.dim = c(20, 12),  message = FALSE, warning = FALSE, collapse = TRUE, results = 'hide'}
+derivatives_pp <- readRDS(file = here::here("R_objects", "derivatives_pp_avg.rds"))
+plot_dat <- readRDS(file = here::here("R_objects", "plot_dat_avg.rds"))
+gr_spline <- readRDS(file = here::here("R_objects", "spline_brms_all.rds"))
+
+p_caap1 <- gr_spline$data %>% 
+  group_by(animal) %>%
+  slice(1) %>%
+  group_by(cancer_type, caap1) %>%
+  summarise(n = n()) %>%
+  pivot_wider(
+    names_from = caap1,
+    names_prefix = "n_",
+    values_from = n
+  ) %>%
+  mutate(
+    n_NULL = ifelse(
+      is.na(n_NULL),
+      0,
+      n_NULL
+    ),
+    p_wt = n_WT / (n_WT + n_NULL),
+    p_null = n_NULL / (n_WT + n_NULL)
+  )
+plot_dat <- plot_dat %>%
+  left_join(
+    x = .,
+    y = p_caap1 %>%
+      select(
+        cancer_type,
+        p_wt,
+        p_null
+      ),
+    by = "cancer_type"
+  ) %>%
+  filter(
+    !(cancer_type == "Bladder" & caap1 == "NULL")
+  )
+ 
+plot_1 <- ggplot(data = plot_dat) +
+  theme_prism(border = TRUE, base_size = 20) + 
+    geom_line(
+    aes(
+      x = day,
+      y = ifelse(exp(median) < 3500, exp(median), NA),
+      color = factor(cancer_type),
+      linetype = factor(treatment),
+      group = interaction(factor(treatment), factor(cancer_type))
+    ),
+    linewidth = 1
+  ) +
+  geom_ribbon(
+    aes(
+      x = day,
+      ymin = ifelse(exp(lower) < 3500, exp(lower), 3500),
+      ymax = ifelse(exp(upper) < 3500, exp(upper), 3500),
+      fill = factor(cancer_type),
+      group = interaction(factor(treatment), factor(cancer_type))
+    ),
+    alpha = 0.2
+  ) +
+  facet_wrap( ~ cancer_type) +
+  scale_color_manual(values = cancer_colors) +
+  scale_linetype_manual(values = c("solid", "dashed")) +
+  scale_fill_manual(values = cancer_colors) +
+  theme(
+    legend.position = "none",
+    plot.caption = element_text(hjust = 0),
+    axis.text.y = element_text(angle = 0),
+    text = element_text(size = 23)
+  ) +
+  labs(title = "Estimated mean volume curves",
+       subtitle = "Weighted average of treatment effects",
+       caption = " ") +
+  xlab("day of treatment") +
+  ylab(expression("volume"~(mm^3))) +
+  scale_x_continuous(breaks = seq(10, 50, by = 20), guide = "prism_minor") +
+  xlim(c(0, 35))
+print(plot_1)
+```
+
+## Estimated tumor volume curves on log scale
+
+```{r, fig.dim = c(20,12),  message = FALSE, warning = FALSE, collapse = TRUE, results = 'hide'}
+plot_2 <-  ggplot(data = plot_dat) +
+  theme_prism(border = TRUE, base_size = 20) +
+    geom_line(
+    aes(
+      x = day,
+      y = ifelse(exp(median) < 3500, exp(median), NA),
+      color = factor(cancer_type),
+      linetype = factor(treatment),
+      group = interaction(factor(treatment), factor(cancer_type))
+    ),
+    linewidth = 1
+  ) +
+  geom_ribbon(
+    aes(
+      x = day,
+      ymin = ifelse(exp(lower) < 3500, exp(lower), 3500),
+      ymax = ifelse(exp(upper) < 3500, exp(upper), 3500),
+      fill = factor(cancer_type),
+      group = interaction(factor(treatment), factor(cancer_type))
+    ),
+    alpha = 0.2
+  ) +
+  facet_wrap(~ cancer_type) +
+  scale_color_manual(values = cancer_colors) +
+  scale_linetype_manual(values = c("solid", "dashed")) +
+  scale_fill_manual(values = cancer_colors) +
+  theme(
+    legend.position = "none",
+    plot.caption = element_text(hjust = 0),
+    axis.text.y = element_text(angle = 0),
+    text = element_text(size = 23)
+  ) +
+  labs(title = "Estimated mean volume curves",
+       subtitle = "Weighted average of treatment effects",
+       caption = " ") + 
+  xlab("day of treatment") +
+  ylab(expression("volume"~(mm^3)~"[log scale]")) +
+  scale_y_continuous(trans = 'log10') +
+  scale_x_continuous(breaks = seq(10, 50, by = 20), guide = "prism_minor") +
+  xlim(c(0, 40))
+print(plot_2)
+```
+
+## Estimated Lung tumor volume curves for CAAP1 NULL 
+
+```{r, fig.dim = c(20, 12),  message = FALSE, warning = FALSE, collapse = TRUE, results = 'hide'}
+
+plot_dat <- readRDS(file = here::here("R_objects", "plot_dat_lung_hist_avg.rds"))
+
+
+plot_dat <- plot_dat %>%
+  filter(
+    histology != "other"
+  )
+ 
+plot_1 <- ggplot(data = plot_dat) +
+  theme_prism(border = TRUE, base_size = 20) + 
+    geom_line(
+    aes(
+      x = day,
+      y = ifelse(exp(median) < 3500, exp(median), NA),
+      color = factor(treatment),
+      group = interaction(factor(treatment), factor(histology))
+    ),
+    linewidth = 1
+  ) +
+  geom_ribbon(
+    aes(
+      x = day,
+      ymin = ifelse(exp(lower) < 3500, exp(lower), 3500),
+      ymax = ifelse(exp(upper) < 3500, exp(upper), 3500),
+      fill = factor(treatment),
+      group = interaction(factor(treatment), factor(histology))
+    ),
+    alpha = 0.2
+  ) +
+  facet_wrap( ~ histology) +
+  scale_color_manual(values = treatment_colors) +
+  scale_linetype_manual(values = c("solid", "dashed")) +
+  scale_fill_manual(values = treatment_colors) +
+  theme(
+    legend.position = "none",
+    plot.caption = element_text(hjust = 0),
+    axis.text.y = element_text(angle = 0),
+    text = element_text(size = 23)
+  ) +
+  labs(title = "Estimated mean volume curves in lung",
+       subtitle = "by histology for CAAP1 NULL",
+       caption = " ") +
+  xlab("day of treatment") +
+  ylab(expression("volume"~(mm^3))) +
+  scale_x_continuous(breaks = seq(10, 50, by = 20), guide = "prism_minor") 
+print(plot_1)
+```
+
+## Estimated Lung tumor volume curves for CAAP1 NULL on log scale
+
+```{r, fig.dim = c(20,12),  message = FALSE, warning = FALSE, collapse = TRUE, results = 'hide'}
+plot_2 <-  ggplot(data = plot_dat) +
+  theme_prism(border = TRUE, base_size = 20) +
+    geom_line(
+    aes(
+      x = day,
+      y = ifelse(exp(median) < 3500, exp(median), NA),
+      color = factor(treatment),
+      group = interaction(factor(treatment), factor(histology))
+    ),
+    linewidth = 1
+  ) +
+  geom_ribbon(
+    aes(
+      x = day,
+      ymin = ifelse(exp(lower) < 3500, exp(lower), 3500),
+      ymax = ifelse(exp(upper) < 3500, exp(upper), 3500),
+      fill = factor(treatment),
+      group = interaction(factor(treatment), factor(histology))
+    ),
+    alpha = 0.2
+  ) +
+  facet_wrap(~ histology) +
+  scale_color_manual(values = treatment_colors) +
+  scale_linetype_manual(values = c("solid", "dashed")) +
+  scale_fill_manual(values = treatment_colors) +
+  theme(
+    legend.position = "none",
+    plot.caption = element_text(hjust = 0),
+    axis.text.y = element_text(angle = 0),
+    text = element_text(size = 23)
+  ) +
+  labs(title = "Estimated mean volume curves in lung",
+       subtitle = "by histology for CAAP1 NULL",
+       caption = " ") +
+  xlab("day of treatment") +
+  ylab(expression("volume"~(mm^3)~"[log scale]")) +
+  scale_y_continuous(trans = 'log10') +
+  scale_x_continuous(breaks = seq(10, 50, by = 20), guide = "prism_minor") 
+print(plot_2)
+```
+
+
+
+## Estimated tumor volume curves by CAAP1 status 
+
+```{r, fig.dim = c(20, 12),  message = FALSE, warning = FALSE, collapse = TRUE, results = 'hide'}
+derivatives_pp <- readRDS(file = here::here("R_objects", "derivatives_pp.rds"))
+plot_dat <- readRDS(file = here::here("R_objects", "plot_dat.rds"))
+
+plot_dat <- plot_dat %>%
+  left_join(
+    x = .,
+    y = p_caap1 %>%
+      select(
+        cancer_type,
+        p_wt,
+        p_null
+      ),
+    by = "cancer_type"
+  ) %>% filter(
+    !(cancer_type == "Bladder" & caap1 == "NULL")
+  )
+plot_1 <- ggplot(data = plot_dat) +
+  theme_prism(border = TRUE, base_size = 20) + 
+    geom_line(
+    aes(
+      x = day,
+      y = ifelse(exp(median) < 3500, exp(median), NA),
+      color = factor(cancer_type),
+      linetype = factor(treatment),
+      group = interaction(factor(treatment), factor(cancer_type))
+    ),
+    linewidth = 1
+  ) +
+  geom_ribbon(
+    aes(
+      x = day,
+      ymin = ifelse(exp(lower) < 3500, exp(lower), 3500),
+      ymax = ifelse(exp(upper) < 3500, exp(upper), 3500),
+      fill = factor(cancer_type),
+      group = interaction(factor(treatment), factor(cancer_type))
+    ),
+    alpha = 0.2
+  ) +
+  facet_grid(caap1 ~ cancer_type) +
+  scale_color_manual(values = cancer_colors) +
+  scale_linetype_manual(values = c("solid", "dashed")) +
+  scale_fill_manual(values = cancer_colors) +
+  theme(
+    legend.position = "none",
+    plot.caption = element_text(hjust = 0),
+    axis.text.y = element_text(angle = 0),
+    text = element_text(size = 23)
+  ) +
+  labs(title = "Estimated mean volume curves",
+       subtitle = "Treatment effects by CAAP1 status",
+       caption = " ") +
+  xlab("day of treatment") +
+  ylab(expression("volume"~(mm^3))) +
+  scale_x_continuous(breaks = seq(10, 50, by = 20), guide = "prism_minor") 
+print(plot_1)
+```
+
+## Estimated tumor volume curves by CAAP1 status on log scale
+
+```{r, fig.dim = c(20,12),  message = FALSE, warning = FALSE, collapse = TRUE, results = 'hide'}
+plot_2 <-  ggplot(data = plot_dat) +
+  theme_prism(border = TRUE, base_size = 20) +
+    geom_line(
+    aes(
+      x = day,
+      y = ifelse(exp(median) < 3500, exp(median), NA),
+      color = factor(cancer_type),
+      linetype = factor(treatment),
+      group = interaction(factor(treatment), factor(cancer_type))
+    ),
+    linewidth = 1
+  ) +
+  geom_ribbon(
+    aes(
+      x = day,
+      ymin = ifelse(exp(lower) < 3500, exp(lower), 3500),
+      ymax = ifelse(exp(upper) < 3500, exp(upper), 3500),
+      fill = factor(cancer_type),
+      group = interaction(factor(treatment), factor(cancer_type))
+    ),
+    alpha = 0.2
+  ) +
+  facet_grid(caap1 ~ cancer_type) +
+  scale_color_manual(values = cancer_colors) +
+  scale_linetype_manual(values = c("solid", "dashed")) +
+  scale_fill_manual(values = cancer_colors) +
+  theme(
+    legend.position = "none",
+    plot.caption = element_text(hjust = 0),
+    axis.text.y = element_text(angle = 0),
+    text = element_text(size = 23)
+  ) +
+  labs(title = "Estimated mean volume curves",
+       subtitle = "Treatment effects by CAAP1 status",
+       caption = " ") + 
+  xlab("day of treatment") +
+  ylab(expression("volume"~(mm^3)~"[log scale]")) +
+  scale_y_continuous(trans = 'log10') +
+  scale_x_continuous(breaks = seq(10, 50, by = 20), guide = "prism_minor") 
+print(plot_2)
+```
+
+
+
+## Estimated momentary growth rates
+
+```{r, fig.dim = c(20,12),  message = FALSE, warning = FALSE, collapse = TRUE, results = 'hide'}
+plot_3 <- ggplot(data = derivatives_pp %>% filter(cancer_type != "Bladder")) +
+  theme_prism(border = TRUE, base_size = 20) +
+  geom_line(
+    aes(
+      x = day,
+      y = (deriv_median),
+      color = factor(cancer_type),
+      linetype = factor(treatment),
+      group = interaction(factor(treatment), factor(cancer_type), factor(caap1))
+    ),
+    linewidth = 1
+  ) +
+  geom_ribbon(
+    aes(
+      x = day,
+      ymin = (deriv_lower),
+      ymax = (deriv_upper),
+      fill = factor(cancer_type),
+      group = interaction(factor(treatment), factor(cancer_type), factor(caap1))
+    ),
+    alpha = 0.2
+  ) +
+  geom_hline(
+    aes(
+      yintercept = 0
+    ),
+    linewidth = 1,
+    linetype = "dotdash",
+    color = "black"
+  ) +
+  facet_grid(caap1 ~ cancer_type) +
+  scale_color_manual(values = cancer_colors) +
+  scale_linetype_manual(values = c("solid", "dashed")) +
+  scale_fill_manual(values = cancer_colors) +
+  theme(
+    legend.position = "none",
+    plot.caption = element_text(hjust = 0),
+    axis.text.y = element_text(angle = 0),
+    text = element_text(size = 23)
+  ) +
+  labs(title = "Estimated momentary growth rate",
+       subtitle = "positive values = accelerated growth; negative values = regression",
+       caption = " ") + 
+  xlab("day of treatment") +
+  ylab("% volume change per day") +
+  scale_x_continuous(breaks = seq(10, 30, by = 20), guide = "prism_minor") 
+
+print(plot_3)
+```
+
+
+# Growth Rate Analysis (All cancer types)
+
+## Plots {.tabset}
+
+
+```{r, eval = TRUE, message = FALSE, warning = FALSE, collapse = TRUE}
+data_gr <- data_all %>% 
+  dplyr::filter(
+    day < duration_of_dosing
+  ) %>%
+  mutate(
+    cens = ifelse(
+      value < 15,
+      -1,
+      0
+    ),
+    value = ifelse(
+      value < 15, 
+      15,
+      value
+    )
+  )
+gr_ind <- function(my_animal) {
+  fit <- tryCatch(
+    expr = {
+      gls(
+        log(value) ~ day,
+        correlation = corAR1(form = ~1),
+        data = data_gr %>% filter(animal == my_animal)
+      )  
+    },
+    error = function(e){
+      return(NULL)
+    }
+  )
+  if (!is.null(fit)) {
+    out <- coefficients(fit)[["day"]]  
+  } else {
+    out <- NA
+  }
+  return(out)
+} 
+animals <- data_gr$animal %>% 
+  as.factor() %>% 
+  levels()
+growth_rates <- sapply(
+  X = animals,
+  FUN = gr_ind
+)
+growth_rates <- data.frame(growth_rates)
+growth_rates$animal <- row.names(growth_rates)
+gr_dat <- growth_rates %>%
+  left_join(
+    x = .,
+    y = data_all,
+    by = "animal"
+  ) %>%
+  group_by(animal) %>%
+  slice(1)
+```
+
+```{r, eval = FALSE, message = FALSE, warning = FALSE, collapse = TRUE}
+gr_summary <- lmer(
+  formula = growth_rates ~ treatment * cancer_type * caap1 + (1 + treatment | pdx),
+  data = gr_dat %>% 
+    filter(cancer_type != "Bladder") 
+)
+gr_summary_brm <- brm(
+  formula = growth_rates ~ treatment * cancer_type * caap1 + (1 + treatment | pdx),
+  family = "student",
+  data = gr_dat 
+    %>% filter(cancer_type != "Bladder"),
+  backend = "cmdstanr",
+  chains = 4,
+  iter = 2000,
+  cores = 4
+)
+saveRDS(gr_summary, file = here::here("R_objects", "gr_summary.rds"))
+saveRDS(gr_summary_brm, file = here::here("R_objects", "gr_summary_brm.rds"))
+pp_check(gr_summary_brm)
+pp_check(gr_summary_brm, type = "dens_overlay_grouped", group = "caap1")
+```
+
+```{r, message = FALSE, warning = FALSE, collapse = TRUE}
+gr_summary <- readRDS(file = here::here("R_objects", "gr_summary.rds"))
+gr_summary_brm <- readRDS(file = here::here("R_objects", "gr_summary_brm.rds"))
+
+em_brm <- emmeans(
+  gr_summary_brm,
+  ~ treatment | cancer_type | caap1,
+  weights = "proportional"
+)
+contrasts_brm <- contrast(
+  em_brm, 
+  interaction = c(
+    treatment = "pairwise" 
+  )
+)
+em_brm <- em_brm %>%
+  data.frame() %>%
+  clean_names() %>%
+  na.omit()
+ci_brm <- confint(
+    contrasts_brm,
+    by = NULL
+  ) %>%
+  data.frame() %>%
+  clean_names() %>%
+  na.omit()
+em <- emmeans(
+  gr_summary,
+  ~ treatment | cancer_type,
+  weights = "proportional",
+  adjust = "mvt"
+)
+contrasts_emm <- pairs(
+  em,
+  adjust = "mvt"
+)
+ci_emm <- confint(
+    contrasts_emm,
+    by = NULL,
+    adjust = "mvt"
+  ) %>%
+  data.frame() %>%
+  clean_names() %>%
+  na.omit()
+em <- emmeans(
+  gr_summary,
+  ~ treatment * caap1 | cancer_type,
+  weights = "proportional",
+  adjust = "mvt"
+)
+contrasts_emm_interac <- contrast(
+  em, 
+  interaction = c(
+    treatment = "pairwise",
+    caap1_status = "pairwise"
+  ),
+  adjust = "mvt"
+)
+ppe <- posterior_epred(
+  object = gr_summary_brm,
+  newdata = gr_summary_brm$data %>%
+    mutate(pdx = "new") %>%
+    mutate(pdx = as.factor(pdx)) %>%
+    group_by(cancer_type, caap1, treatment) %>%
+    slice(1) %>%
+    filter(
+      cancer_type != "Bladder"
+    ) %>%
+    mutate(
+      cancer_type = as.factor(as.character(cancer_type)),
+      caap1 = as.factor(caap1)
+    ),
+  re_formula = ~0,
+  allow_new_levels = FALSE
+)
+
+contr_matrix <- mat.or.vec(nr = ncol(ppe), nc = ncol(ppe) / 2)
+for (j in 1:ncol(contr_matrix)) {
+  for (i in 1:nrow(contr_matrix)) {
+    contr_matrix[2*j - 1, j] <- 1
+    contr_matrix[2*j, j] <- -1
+  }
+}
+contrasts <- function(vec) {
+  out <- vec %*% contr_matrix %>%
+    as.vector()
+  return(out)
+}
+ppe_contrasts <- apply(
+  X = ppe,
+  MARGIN = 1,
+  FUN = contrasts
+)
+posterior_contrasts <- gr_dat %>%
+  filter(
+    cancer_type != "Bladder"
+  ) %>%
+  group_by(pdx, caap1, treatment) %>%
+  slice(1) %>%
+  select(
+    treatment,
+    pdx,
+    caap1,
+    cancer_type
+  ) %>%
+  group_by(cancer_type, caap1) %>%
+  slice(1) %>%
+  ungroup() %>%
+  mutate(
+    treatment = "vehicle - AZD3470",
+    estimate = apply(
+      X = ppe_contrasts,
+      MARGIN = 1,
+      FUN = median
+    ),
+    lower = apply(
+      X = ppe_contrasts,
+      MARGIN = 1,
+      FUN = quantile,
+      probs = 0.025
+    ),
+    upper = apply(
+      X = ppe_contrasts,
+      MARGIN = 1,
+      FUN = quantile,
+      probs = 0.975
+    )
+  ) 
+posterior_expectations <- gr_dat %>%
+  filter(
+    cancer_type != "Bladder"
+  ) %>%
+  group_by(cancer_type, caap1, treatment) %>%
+  slice(1) %>%
+  select(
+    treatment,
+    caap1,
+    pdx,
+    cancer_type
+  ) %>%
+  ungroup() %>%
+  mutate(
+    estimate = apply(
+      X = ppe,
+      MARGIN = 2,
+      FUN = mean
+    ),
+    lower = apply(
+      X = ppe,
+      MARGIN = 2,
+      FUN = quantile,
+      probs = 0.025
+    ),
+    upper = apply(
+      X = ppe,
+      MARGIN = 2,
+      FUN = quantile,
+      probs = 0.975
+    )
+  ) 
+
+ppe_by_pdx <- posterior_epred(
+  object = gr_summary_brm,
+  newdata = gr_summary_brm$data %>%
+    filter(
+      cancer_type != "Bladder"
+    ) %>%
+    mutate(
+      pdx = as.character(pdx),
+      cancer_type = as.character(cancer_type),
+    ) %>%
+    mutate(
+      pdx = as.factor(pdx),
+      cancer_type = as.factor(cancer_type)
+    ) %>%
+    group_by(pdx, caap1, treatment) %>%
+    slice(1),
+  re_formula = NULL,
+  allow_new_levels = FALSE
+)
+contr_matrix <- mat.or.vec(nr = ncol(ppe_by_pdx), nc = ncol(ppe_by_pdx) / 2)
+for (j in 1:ncol(contr_matrix)) {
+  for (i in 1:nrow(contr_matrix)) {
+    contr_matrix[2*j - 1, j] <- 1
+    contr_matrix[2*j, j] <- -1
+  }
+}
+contrasts <- function(vec) {
+  out <- vec %*% contr_matrix %>%
+    as.vector()
+  return(out)
+}
+ppe_by_pdx_contrasts <- apply(
+  X = ppe_by_pdx,
+  MARGIN = 1,
+  FUN = contrasts
+)
+posterior_contrasts_by_pdx <- gr_summary_brm$data %>%
+  filter(
+    cancer_type != "Bladder"
+  ) %>%
+  mutate(
+    pdx = as.character(pdx),
+    cancer_type = as.character(cancer_type),
+  ) %>%
+  mutate(
+    pdx = as.factor(pdx),
+    cancer_type = as.factor(cancer_type)
+  ) %>%
+  group_by(pdx, caap1) %>%
+  slice(1) %>%
+  select(
+    treatment,
+    caap1,
+    pdx,
+    cancer_type
+  ) %>%
+  ungroup() %>%
+  mutate(
+    treatment = "vehicle - AZD3470",
+    estimate = apply(
+      X = ppe_by_pdx_contrasts,
+      MARGIN = 1,
+      FUN = mean
+    ),
+    lower = apply(
+      X = ppe_by_pdx_contrasts,
+      MARGIN = 1,
+      FUN = quantile,
+      probs = 0.025
+    ),
+    upper = apply(
+      X = ppe_by_pdx_contrasts,
+      MARGIN = 1,
+      FUN = quantile,
+      probs = 0.975
+    )
+  ) 
+```
+
+### Momentary growth rates
+
+By cancer type, CAAP1, and treatment
+
+```{r, echo = TRUE, message = FALSE, warning = FALSE, collapse = TRUE, results = 'asis', fig.dim=c(20,10)}
+print(plot_3)
+```
+
+### Average growth rates
+
+By cancer type, CAAP1, and treatment
+
+```{r, echo = TRUE, message = FALSE, warning = FALSE, collapse = TRUE, results = 'asis', fig.dim=c(20,12)}
+
+ggplot() +
+  theme_prism(border = TRUE, base_size = 20)  +
+  geom_hline(
+    data = gr_dat %>% filter(cancer_type != "Bladder"),
+    aes(
+      yintercept = 0
+    ),
+    linewidth = 1,
+    linetype = "dotdash",
+    color = "black"
+  ) +
+  geom_hline(
+    data = gr_dat %>% filter(cancer_type != "Bladder"),
+    aes(
+      yintercept = 10
+    ),
+    linewidth = 1,
+    linetype = "dotted",
+    color = "black"
+  ) +
+  geom_hline(
+    data = gr_dat %>% filter(cancer_type != "Bladder"),
+    aes(
+      yintercept = -10
+    ),
+    linewidth = 1,
+    linetype = "dotted",
+    color = "black"
+  ) +  
+  geom_jitter(
+    data = gr_dat %>% filter(cancer_type != "Bladder"),  
+    aes(
+      x = treatment, 
+      y = change_per_day(growth_rates),
+      color = cancer_type
+    ),
+    alpha = 0.9,
+    size = point_size,
+    width = 0.1
+  ) +
+ facet_grid(caap1 ~ cancer_type, scales = "fixed") +  
+  geom_point(
+    data = em_brm,
+    aes(
+        y = change_per_day(emmean),
+        x = treatment
+      ),
+      color = "black",
+      shape = 4,
+      stroke = 2,
+  ) +
+  geom_errorbar(
+    data = em_brm,
+    aes(
+      x = treatment,
+      ymin = change_per_day(lower_hpd),
+      ymax = change_per_day(upper_hpd)
+    ),
+    color = "black",
+    width = 0.1,
+    linewidth = 1.5
+  ) +
+  scale_color_manual(values = cancer_colors) +
+  theme(
+    legend.position = "none",
+    plot.caption = element_text(hjust = 0),
+    text = element_text(size = 23),
+    axis.text.x = element_text(angle = 45)
+  ) +
+  labs(title = "Growth rates",
+       subtitle = "Estimated individual and mean growth rates",
+       caption = "The plot shows the estimated mean growth rates with 95% credible intervals by cancer type (black crosses and error bars). 
+       In addition we depict the individually calculated animal-specific growth rates (dots in cancer type-specific color). 
+       These quantities are derived from a linear mixed effects model for the individually calculated growth rates, with varying intercepts and treatment effects for each pdx model.") + 
+  xlab("treatment") +
+  ylab("growth rate esimates") + 
+  ylim(-20,15)
+```  
+
+### Treatment effects  
+
+```{r, echo = TRUE, message = FALSE, warning = FALSE, collapse = TRUE, results = 'asis', fig.dim=c(20,12)}
+ggplot() +
+  theme_prism(border = TRUE, base_size = 20) +
+  geom_point(
+    data = posterior_contrasts_by_pdx, 
+    aes(
+      x = caap1, 
+      y = estimate,
+      color = cancer_type,
+    ),
+    alpha = 0.9,
+    size = point_size,
+    position = position_jitter(width = 0.1, height = 0)
+  ) +
+  geom_point(
+    data = ci_brm,  
+      aes(
+        x = caap1,
+        y = estimate
+      ),
+      color = "black",
+      shape = 4,
+      size = point_size,
+      stroke = 2,
+    ) +
+  geom_errorbar(
+    data = ci_brm,
+    aes(
+      x = caap1,
+      ymin = lower_hpd,
+      ymax = upper_hpd
+    ),
+    width = 0.1,
+    size = 1.5,
+    color = "black",
+  )  +
+  labs(title = "Treatment effect: vehicle - AZD3470",
+       subtitle = "Predicted main treatment contrasts (black) and pdx-specific deviations (color-coded)",
+       caption = "The plot shows the predicted marginal treatment effects with 95% credible intervals by cancer type. 
+       In addition we depict the estimated marginal treatment effect conditionally on the given pdx model.
+       These quantities are derived from the same as the individual growth rate estimates.") + 
+  xlab("cancer type") +
+  ylab("growth rate difference") +
+#  scale_y_continuous(
+#    limits = c(-0.1,0.4), 
+#    breaks = seq(from = 0, to = 0.26, by = 0.02)
+#  ) + 
+  scale_color_manual(values = cancer_colors) +
+  theme(
+    legend.position = "none",
+    plot.caption = element_text(hjust = 0),
+    text = element_text(size = 23)
+  ) +
+  facet_wrap(~cancer_type) 
+```
+
+## Tables {.tabset}
+
+### Tests for treatment effects
+
+```{r, echo = TRUE, message = FALSE, warning = FALSE, collapse = TRUE, results = 'asis', fig.dim=c(20,7)}
+
+
+summary(contrasts_emm) %>%
+  data.frame() %>%
+  clean_names() %>%
+  mutate_if(is.numeric, my_round) %>%
+  mutate_if(is.numeric, format, TRUE) %>%
+  select(
+    contrast,
+    cancer_type,
+    p_value
+  ) %>%
+  DT::datatable(
+    colnames = c(
+      "treatment contrast",
+      "cancer type",
+      "p value"
+    ),
+    caption = "Test of average treatment effec by cancer type"
+  )
+```  
+
+### Treatment by CAAP1
+
+```{r, echo = TRUE, message = FALSE, warning = FALSE, collapse = TRUE, results = 'asis', fig.dim=c(20,7)}
+summary(contrasts_emm_interac) %>%
+  data.frame() %>%
+  clean_names() %>%
+  mutate_if(is.numeric, my_round) %>%
+  mutate_if(is.numeric, format, TRUE) %>%
+  select(
+    treatment_pairwise,
+    caap1_pairwise,
+    cancer_type,
+    p_value
+  ) %>%
+  DT::datatable(
+    colnames = c(
+      "treatment comparison",
+      "caap1 comparison",
+      "cancer type",
+      "p value"
+    ),
+    caption = "Test of interaction of caap1 status with treatment, by cancer type."
+  )
+```
+
+### Doubling times
+
+```{r, echo = TRUE, message = FALSE, warning = FALSE, collapse = TRUE, results = 'asis', fig.dim=c(20,7)}
+  em_brm %>%
+  mutate(
+    emmean = log(2) / emmean,
+    lower_bound = log(2) / upper_hpd,
+    upper_bound = log(2) / lower_hpd
+  ) %>%
+  mutate_if(
+    is.numeric,
+    my_round
+  ) %>%
+  mutate(
+    time = ifelse(emmean > 0, "doubling", "halving"),
+    direction = ifelse(emmean > 0, "growth", "regression")
+  ) %>%
+  mutate(
+    estimated_characteristic_time_1 = paste0(time, " time: "),
+    estimated_characteristic_time_2 = paste0(abs(emmean), " days")
+  ) %>%
+  select(
+    treatment,
+    cancer_type,
+    caap1,
+    direction,
+    estimated_characteristic_time_1,
+    estimated_characteristic_time_2    
+  ) %>%
+  DT::datatable(
+    colnames = c(
+      "treatment",
+      "cancer type",
+      "caap1 genotype",
+      "average direction of tumor dynamic",
+      "estimated average characteristic time",
+      ""
+    )
+  )
+```
+
+
+
+
+### Effect of histology in Lung and Esophageal cancers
+
+```{r, eval = FALSE, message = FALSE, warning = FALSE, collapse = TRUE}
+
+gr_summary_brm_hist_gauss <- brm(
+  formula = growth_rates ~ treatment + histology + caap1 + cancer_type + 
+  treatment:histology + treatment:caap1 + treatment:cancer_type +
+  treatment:histology:caap1 + treatment:histology:cancer_type + treatment:caap1:cancer_type +
+  treatment:histology:caap1:cancer_type +
+  (1 + treatment | pdx),
+  family = "gaussian",
+  data = gr_dat %>%
+    filter(
+      cancer_type %in% c("Lung", "Esophageal"),
+      histology != "other"
+    ),
+  backend = "cmdstanr",
+  chains = 4,
+  iter = 2000,
+  cores = 4
+)
+pp_check(gr_summary_brm_hist_gauss, type = "dens_overlay_grouped", group = "treatment")
+saveRDS(gr_summary_brm_hist_gauss, file = here::here("R_objects", "gr_summary_brm_hist_gauss.rds"))
+```
+
+```{r, message = FALSE, warning = FALSE, collapse = TRUE}
+gr_summary_brm_hist_gauss <- readRDS(file = here::here("R_objects", "gr_summary_brm_hist_gauss.rds"))
+#pp_check(gr_summary_brm_hist_gauss)
+#pp_check(gr_summary_brm_hist_gauss, type = "dens_overlay_grouped", group = "caap1")
+
+gr_summary_hist <- lmer(
+  growth_rates ~ treatment + histology + caap1 + cancer_type + 
+  treatment:histology + treatment:caap1 + treatment:cancer_type +
+  treatment:histology:caap1 + treatment:histology:cancer_type  +
+  treatment:histology:caap1:cancer_type +
+  (1 + treatment | pdx),
+  data = gr_dat %>%
+    filter(
+      cancer_type %in% c("Lung", "Esophageal"),
+      histology != "other"
+    )
+)
+
+em_brm <- emmeans(
+  gr_summary_brm_hist_gauss,
+  ~ treatment | histology | caap1 | cancer_type,
+  weights = "proportional",
+  adjust = "mvt"
+)
+contrasts_brm <- contrast(
+  em_brm, 
+  interaction = c(
+    treatment = "pairwise"
+  )
+)
+em_brm <- em_brm %>%
+  data.frame() %>%
+  clean_names() %>%
+  na.omit()
+ci_brm <- confint(
+    contrasts_brm,
+    by = NULL
+  ) %>%
+  data.frame() %>%
+  clean_names() %>%
+  na.omit()
+
+em_interac_brm <- emmeans(
+  gr_summary_brm_hist_gauss,
+  ~ treatment * caap1 | histology | cancer_type,
+  weights = "proportional",
+  adjust = "mvt"
+)
+contrasts_em_interac_brm <- contrast(
+  em_interac_brm,
+  interaction = c(
+    treatment = "pairwise",
+    caap1 = "pairwise"
+  ),
+  by = "cancer_type",
+  adjust = "mvt"
+)
+
+
+
+em <- emmeans(
+  gr_summary_hist,
+  ~ treatment * caap1 * histology * cancer_type,
+  weights = "proportional",
+  adjust = "mvt"
+)
+contrasts_emm <- contrast(
+  em,
+  by = c("caap1", "cancer_type"),
+  interaction = c(
+    treatment = "pairwise",
+    caap1 = "pairwise"
+  ),
+  adjust = "mvt"
+)
+ci_emm <- confint(
+    contrasts_emm,
+    by = NULL,
+    adjust = "mvt"
+  ) %>%
+  data.frame() %>%
+  clean_names() %>%
+  na.omit()
+contrasts_emm_3way <- contrast(
+  em,
+  interaction = c(
+    treatment = "pairwise",
+    caap1 = "pairwise",
+    histology = "pairwise"
+  ),
+  by = "cancer_type",
+  adjust = "mvt"
+)
+
+ 
+```
+
+
+```{r, echo = TRUE, message = FALSE, warning = FALSE, collapse = TRUE, results = 'asis', fig.dim=c(20,7)}
+summary(contrasts_emm) %>%
+  as_tibble() %>%
+  clean_names() %>%
+  mutate_if(is.numeric, my_round) %>%
+  mutate_if(is.numeric, format, TRUE) %>%
+  select(
+    treatment_pairwise,
+    histology_pairwise,
+    cancer_type,
+    caap1,
+    p_value
+  ) %>%
+  DT::datatable(
+    colnames = c(
+      "treatment contrast",
+      "histology contrast",
+      "cancer type",
+      "caap1",
+      "p value"
+    ),
+    caption = "Interactions between treatmentand histology are not significant."
+  )
+
+summary(contrasts_emm_3way) %>%
+  data.frame() %>%
+  clean_names() %>%
+  mutate_if(is.numeric, my_round) %>%
+  mutate_if(is.numeric, format, TRUE) %>%
+  select(
+    treatment_pairwise,
+    caap1_pairwise, 
+    histology_pairwise,
+    cancer_type,
+    p_value
+  ) %>%
+  DT::datatable(
+    colnames = c(
+      "treatment contrast",
+      "caap1 contrast",
+      "histology contrast",
+      "cancer type",
+      "p value"
+    ),
+    caption = "The three-way interactions between treatment, caap1, and histology are not significant."
+  )
+```
+
+
+```{r, eval = TRUE, echo = TRUE, message = FALSE, warning = FALSE, collapse = TRUE, results = 'asis', fig.dim=c(20,15)}
+histology_treatment_em <- emmeans(
+  gr_summary_brm_hist_gauss,
+  ~ treatment | histology | cancer_type ,
+  weights = "proportional",
+  adjust = "mvt"
+)
+histology_treatment <- contrast(
+  histology_treatment_em,
+  interaction = c("pairwise")
+) %>% 
+  as_tibble() %>%
+  clean_names() %>% 
+  mutate_if(
+    is.numeric,
+    change_per_day
+  ) %>%
+  left_join(
+    contrast(
+      emmeans(
+        gr_summary_brm_hist_gauss,
+        ~ treatment * histology | cancer_type,
+        weights = "proportional",
+        adjust = "mvt"
+      ),
+      interaction = c("pairwise", "pairwise")
+    ) %>% 
+    as_tibble() %>%
+    mutate(is_significant = ifelse(lower.HPD > 0 | upper.HPD < 0, "significant", "n.s.")) %>% 
+    select(cancer_type, is_significant),
+    by = "cancer_type"
+  )
+
+
+ggplot() + 
+  theme_prism(border = TRUE, base_size = 25) +
+  geom_point(
+    data = histology_treatment,  
+      aes(
+        x = histology,
+        y = estimate,
+        color = cancer_type
+      ),
+      shape = 4,
+      size = 3,
+      stroke = 2,
+    ) +
+  geom_errorbar(
+    data = histology_treatment,
+    aes(
+      x = histology,
+      color = cancer_type,
+      ymin = lower_hpd,
+      ymax = upper_hpd
+    ),
+    width = 0.1,
+    linewidth = 1.5
+  )  +
+   geom_segment(
+    data = histology_treatment,
+    aes(
+      x = 1,
+      xend = 2,
+      y = 1,
+      yend = 1
+    ),
+    color = "black",
+    linewidth = 1
+  ) +
+  # Add vertical lines for brackets (left side)
+  geom_segment(
+    data = histology_treatment,
+    aes(
+      x = 2,
+      xend = 2,
+      yend =  0.5,
+      y = 1
+    ),
+    color = "black",
+    linewidth = 1
+  ) +
+  # Add vertical lines for brackets (right side)
+  geom_segment(
+    data = histology_treatment,
+    aes(
+      x = 1,
+      xend = 1,
+      y =  1,
+      yend = 0.5
+    ),
+    color = "black",
+    linewidth = 1
+  ) +
+  # Add significance labels
+  geom_text(
+    data = histology_treatment,
+    aes(
+      x = 1.5,
+      y = 1.25,
+      label = is_significant
+    ),
+    size = 6,
+    hjust = 0.5,
+    color = "black"
+  ) +
+  geom_hline(
+    yintercept = 0,
+    linetype = "dashed",
+    color = "black",
+    linewidth = 1
+  ) +
+  facet_wrap(~ cancer_type) +
+  labs(title = "Treatment effect (AZD3470 - Vehicle) by histology",
+       subtitle = "for lung and esophageal cancer models",
+       caption = "The plot shows the predicted marginal treatment effects with 95% credible intervals by cancer type and histology classification.
+       The treatment effects are not significantly different between histologies.") + 
+  xlab("") +
+  ylab("avg. growth rate difference (% per day)") +
+  scale_color_manual(values = cancer_colors) +
+  theme(
+    legend.position = "none",
+    plot.caption = element_text(hjust = 0),
+    text = element_text(size = 23)
+  )
+```
+
+```{r, eval = TRUE, echo = TRUE, message = FALSE, warning = FALSE, collapse = TRUE, results = 'asis', fig.dim=c(20,15)}
+gr_spline <- readRDS(file = here::here("R_objects", "spline_brms_lung.rds"))
+
+
+p_caap1 <- gr_spline$data %>% 
+  group_by(animal) %>%
+  slice(1) %>%
+  group_by(cancer_type, histology, caap1) %>%
+  summarise(n = n()) %>%
+  pivot_wider(
+    names_from = caap1,
+    names_prefix = "n_",
+    values_from = n
+  ) %>%
+  mutate(
+    n_NULL = ifelse(
+      is.na(n_NULL),
+      0,
+      n_NULL
+    ),
+    p_wt = n_WT / (n_WT + n_NULL),
+    p_null = n_NULL / (n_WT + n_NULL)
+  )
+
+my_grid_wt <- expand.grid(
+  day = seq(from = 1, to = 35, by = 0.1),
+  treatment = c("Vehicle", "AZD3470"),
+  caap1 = "WT",
+  histology = c("adeno", "squamous"),
+  cancer_type = levels(gr_spline$data$cancer_type),
+  value = 1,
+  pdx = -1,
+  animal = -1
+) 
+my_grid_null <- expand.grid(
+  day = seq(from = 1, to = 35, by = 0.1),
+  treatment = c("Vehicle", "AZD3470"),
+  caap1 = "NULL",
+  histology = c("adeno", "squamous"),
+  cancer_type = levels(gr_spline$data$cancer_type),
+  value = 1,
+  pdx = -1,
+  animal = -1
+) 
+
+my_grid_wt <- as_tibble(my_grid_wt)
+my_grid_null <- as_tibble(my_grid_null)
+my_draws_wt <- posterior_linpred(
+  gr_spline,
+  newdata = my_grid_wt,
+  allow_new_levels = TRUE,
+  re_formula = NA,
+  ndraws = 1500
+)
+my_draws_null <- posterior_linpred(
+  gr_spline,
+  newdata = my_grid_null,
+  allow_new_levels = TRUE,
+  re_formula = NA,
+  ndraws = 1500
+) 
+my_draws_null <- my_grid_null %>%
+  left_join(
+    x = .,
+    y = p_caap1 %>%
+      select(
+        cancer_type,
+        histology,
+        p_wt,
+        p_null
+      ),
+    by = c("cancer_type", "histology")
+  ) %>%
+  select(
+    p_wt,
+    p_null
+  ) %>%
+  cbind(
+    t(as_tibble(my_draws_null))
+  )
+
+my_draws_wt <- my_grid_wt %>%
+  left_join(
+    x = .,
+    y = p_caap1 %>%
+      select(
+        cancer_type,
+        histology,
+        p_wt,
+        p_null
+      ),
+    by = c("cancer_type", "histology")
+  ) %>%
+  select(
+    p_wt,
+    p_null
+  ) %>%
+  cbind(
+    t(as_tibble(my_draws_wt))
+  )
+gr_spline <- NULL
+gc()
+
+my_draws <- my_draws_wt * my_draws_wt$p_wt + my_draws_null * my_draws_null$p_null
+
+my_draws_null <- NULL
+my_draws_wt <- NULL
+gc()
+
+plot_dat = apply(
+  X = my_draws[, -c(1,2)],
+  MARGIN = 1,
+  FUN = function(x) {
+    out <- quantile(
+      x,
+      p = c(0.025, 0.5, 0.975)
+    )
+    out <- c(out, mean = mean(x))
+    return(out)
+  }
+)
+
+plot_dat <- t(plot_dat) %>%
+  as_tibble() %>%
+  cbind(
+    my_grid_wt %>%
+      select(
+        day,
+        treatment,
+        caap1,
+        histology,
+        cancer_type
+      ),
+    .
+  ) %>%
+  rename(
+    lower = `2.5%`,
+    median = `50%`,
+    upper = `97.5%`
+  )
+
+ggplot(plot_dat) +
+  theme_prism(border = TRUE, base_size = 25) +
+  geom_line(
+    aes(
+      x = day,
+      y = exp(median),
+      color = factor(histology),
+      linetype = factor(treatment),
+      group = interaction(factor(treatment), factor(cancer_type), factor(caap1), factor(histology))
+    ),
+    linewidth = 1
+  ) +
+  # geom_ribbon(
+  #   aes(
+  #     x = day,
+  #     ymin = exp(lower),
+  #     ymax = exp(upper),
+  #     fill = factor(cancer_type),  
+  #     group = interaction(factor(treatment), factor(cancer_type), factor(caap1), factor(histology))
+  #   ),
+  #   alpha = 0.2
+  # ) +
+  facet_wrap(~ cancer_type) +
+  scale_color_manual(values = cbbPalette) +
+  scale_linetype_manual(values = c("solid", "dashed")) +
+  #scale_fill_manual(values = cancer_colors) +
+  theme(
+    legend.position = "bottom",
+    plot.caption = element_text(hjust = 0),
+    axis.text.y = element_text(angle = 0),
+    text = element_text(size = 23)
+  ) +
+  labs(title = "Estimated tumor volume dynamics accounting for CAAP1 mixture",
+       subtitle = "weighted by the estimated proportion of CAAP1 WT and NULL cells",
+       caption = " ") +
+  xlab("day of treatment") +
+  ylab("tumor volume (mm³)") +
+  #scale_y_log10() +
+  scale_x_continuous(breaks = seq(10, 30, by = 20), guide = "prism_minor")
+```
+
+
+
+---
+
+*Report generated on `r Sys.Date()` using R version `r R.version.string`*
+
+# Session Information
+
+```{r session-info}
+sessionInfo()
+```
