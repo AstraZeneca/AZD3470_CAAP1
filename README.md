@@ -10,7 +10,6 @@ It contains analysis scripts for the following:
 - RNA-seq data of Hodgkin Lymphoma cell lines treated with AZD3470
 - Twist methylome data of Hodgkin Lymphoma cell lines
 - Tumor growth data of PDX treated with AZD3470
-- Cell-panel (Horizon, DepMap/CCLE), TCGA (cBioPortal) and PDX expression analyses for Figures 1, 4, 7, S2, S8, S13 and Supplementary Table S4a (`FIGURES_AND_TABLES`)
 
 > For research details, biological context, and experimental protocols, please see the publication and the abstract.
 
